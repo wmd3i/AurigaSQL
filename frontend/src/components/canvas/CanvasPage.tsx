@@ -232,6 +232,12 @@ function CanvasDataSourcePanel(props: {
   }, {});
   const showAuto = props.onSelectAutoSource && props.sources.some((source) => source.ready);
   const disconnectDemoGroup = props.onDisconnectDataGroup;
+  const mismatchRef = useRef<HTMLDivElement>(null);
+  const hasSourceMismatch = Boolean(props.sourceMismatch);
+
+  useEffect(() => {
+    if (hasSourceMismatch) mismatchRef.current?.scrollIntoView({ block: "nearest" });
+  }, [hasSourceMismatch]);
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -312,7 +318,7 @@ function CanvasDataSourcePanel(props: {
               </section>
             ))}
             {props.sourceMismatch && (
-              <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-accent/30 bg-accent-soft/50 px-3 py-2 text-[12px] text-muted">
+              <div ref={mismatchRef} className="flex flex-wrap items-center gap-2 rounded-2xl border border-accent/30 bg-accent-soft/50 px-3 py-2 text-[12px] text-muted">
                 <span>
                   You may have selected the wrong database. AurigaSQL suggests{" "}
                   <span className="font-semibold text-accent">{props.sourceMismatch.suggestedName}</span>.
@@ -525,6 +531,11 @@ function CanvasInner(props: {
   }, [floatingThreadPositions, pendingFloatingSpawn, props.activeId, visibleConversations]);
 
   const isDataPanelOpen = leftPanel === "data";
+  const hasSourceMismatch = Boolean(props.sourceMismatch);
+  useEffect(() => {
+    if (hasSourceMismatch) setLeftPanel("data");
+  }, [hasSourceMismatch]);
+
   const effectiveLeftPanelWidth = props.embedded ? Math.min(leftPanelWidth, 400) : leftPanelWidth;
   const effectiveLeftPanelHeight = props.embedded ? Math.min(leftPanelHeight, 360) : leftPanelHeight;
   const effectiveLeftPanelLeft = props.embedded ? 72 : leftPanelLeft;

@@ -9,7 +9,7 @@ import { reducer } from "./state/reducer";
 import { initialState, type QueryMode } from "./state/types";
 import { useChat } from "./state/useChat";
 import { useCompletionNotifications } from "./state/useCompletionNotifications";
-import { bff, type DemoGroupId, type DataSource, type ModelInfo } from "./api/bff";
+import { bff, type DemoGroupId, type DataSource, type ModelInfo, type ResolveDataSourceResponse } from "./api/bff";
 import { ModelContext } from "./state/modelContext";
 import { loadAppState, saveAppState } from "./state/persistence";
 import { conversationWorkId } from "./lib/conversationHistory";
@@ -312,11 +312,6 @@ export default function App() {
     setDataConnectionVersion((version) => version + 1);
   };
 
-  async function resolveWorkspaceSource(query: string): Promise<DataSource> {
-    const resolved = await bff.resolveDataSource(query, modelId);
-    return resolved.source;
-  }
-
   function startCanvasConversationWithSource(
     source: DataSource,
     query: string,
@@ -404,36 +399,39 @@ export default function App() {
         onShowChat={() => activeConversation
           ? dispatch({ type: "SET_VIEW", view: "result" })
           : dispatch({ type: "NEW_FLOW" })}
-        onStart={(database, query, branchTarget, canvasTone) => {
+        onStart={async (_database, query, branchTarget, canvasTone) => {
           const parentContext = buildBranchParentContext(state.conversations, branchTarget);
           const parentConversation = branchTarget
             ? state.conversations.find((conversation) => conversation.id === branchTarget.parentThreadId)
             : null;
-          const lockedSource = parentConversation?.source ?? activeConversation?.source ?? null;
-          if (lockedSource) return startCanvasConversationWithSource(lockedSource, query, branchTarget, parentContext, canvasTone);
-          if (workspaceSource) {
-            return bff.resolveDataSource(query, modelId).then((resolved) => {
-              if (resolved.source.id !== workspaceSource.id) {
-                setCanvasSourceMismatch({
-                  query,
-                  branchTarget: branchTarget ?? null,
-                  parentContext,
-                  canvasTone,
-                  selectedSource: workspaceSource,
-                  suggestedSource: resolved.source,
-                  reason: resolved.reason,
-                });
-                return;
-              }
-              return startCanvasConversationWithSource(workspaceSource, query, branchTarget, parentContext, canvasTone);
+          const start = (source: DataSource) =>
+            startCanvasConversationWithSource(source, query, branchTarget, parentContext, canvasTone);
+          if (parentConversation?.source) return start(parentConversation.source);
+          if (!workspaceSources.some((source) => source.ready)) {
+            throw new Error("Connect data before asking a question.");
+          }
+
+          const selectedSource = workspaceSources.find((source) => source.ready && source.id === workspaceSource?.id);
+          let resolved: ResolveDataSourceResponse;
+          try {
+            resolved = await bff.resolveDataSource(query, modelId);
+          } catch (error) {
+            if (selectedSource) return start(selectedSource);
+            throw error;
+          }
+          if (selectedSource && selectedSource.id !== resolved.source.id) {
+            setCanvasSourceMismatch({
+              query,
+              branchTarget: branchTarget ?? null,
+              parentContext,
+              canvasTone,
+              selectedSource,
+              suggestedSource: resolved.source,
+              reason: resolved.reason,
             });
+            return;
           }
-          if (!workspaceSources.some((item) => item.ready)) {
-            return Promise.reject(new Error("Connect data before asking a question."));
-          }
-          return resolveWorkspaceSource(query).then((source) =>
-            startCanvasConversationWithSource(source, query, branchTarget, parentContext, canvasTone),
-          );
+          return start(selectedSource ?? resolved.source);
         }}
         onAnswer={chat.answerPending}
         onStop={chat.cancel}
