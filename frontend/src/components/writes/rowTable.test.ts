@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { diffTable, restoredLine, rowsLabel, writeAction, writeDone, writeQuestion } from "./rowTable";
+import { diffTable, revertLine, rowsLabel, writeLine, writeQuestion } from "./rowTable";
 
 describe("diffTable", () => {
   it("shows the changed columns of updated rows as before and after", () => {
@@ -45,12 +45,15 @@ describe("write copy", () => {
     expect(writeQuestion("update", 3, "orders")).toBe("Update 3 rows in orders?");
     expect(writeQuestion("insert", 1, "orders")).toBe("Add 1 row to orders?");
     expect(writeQuestion("delete", 2, "orders")).toBe("Delete 2 rows from orders?");
-    expect(writeAction("update", 3)).toBe("Update 3 rows");
-    expect(writeAction("delete", 1)).toBe("Delete 1 row");
     expect(rowsLabel(0)).toBe("0 rows");
-    expect(writeDone("update", 3, "orders")).toBe("Updated 3 rows in orders");
-    expect(writeDone("insert", 1, "orders")).toBe("Added 1 row to orders");
-    expect(writeDone("delete", 2, "orders")).toBe("Deleted 2 rows from orders");
-    expect(restoredLine(3)).toBe("3 rows restored");
+    expect(writeLine("update", 3, "orders")).toBe("Update 3 rows in orders");
+    expect(writeLine("insert", 1, "orders")).toBe("Add 1 row to orders");
+    expect(writeLine("delete", 2, "orders")).toBe("Delete 2 rows from orders");
+    expect(revertLine(1, [{ kind: "insert", table: "schools" }])).toBe("Remove 1 row from schools");
+    expect(revertLine(182, [{ kind: "delete", table: "satscores" }])).toBe("Add back 182 rows to satscores");
+    expect(revertLine(3, [{ kind: "update", table: "orders" }])).toBe("Restore 3 rows in orders");
+    expect(revertLine(5, [{ kind: "delete", table: "orders" }, { kind: "delete", table: "items" }])).toBe("Add back 5 rows to 2 tables");
+    expect(revertLine(4, [{ kind: "insert", table: "orders" }, { kind: "update", table: "orders" }])).toBe("Revert 4 rows in orders");
+    expect(revertLine(3, [])).toBe("Revert 3 rows");
   });
 });

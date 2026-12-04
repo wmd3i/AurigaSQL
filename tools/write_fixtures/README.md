@@ -1,7 +1,7 @@
 # Writable test sources (development only)
 
 AurigaSQL's agent is read-only on every connection a user saves. To develop and test
-the write path (the "AurigaSQL wants to change data" confirm card, Apply / Don't apply,
+the write path (the "AurigaSQL wants to change data" confirm card, Cancel / Apply change,
 and Revert), you can turn on up to two **writable test sources**: one SQLite file and
 one Postgres database. They are defined only by environment variables. They never come
 from saved connections, and the packaged desktop app ships neither the fixture nor the

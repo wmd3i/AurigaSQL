@@ -68,9 +68,9 @@ export function isTurnReverted(conv: Conversation, turn: number): boolean {
   return revertStateForTurn(conv, turn).status === "reverted";
 }
 
-/** True when every write the agent asked for in this turn was turned down (Don't apply, a timeout
+/** True when every write the agent asked for in this turn was turned down (Cancel, a timeout
  *  or Stop), not a conflict, after which the agent may ask again. The agent still finishes the
- *  turn in the background, but the round shows nothing more than its "You declined this change" line. */
+ *  turn in the background, but the round shows nothing more than its "No changes made" line. */
 export function declinedTurn(conv: Conversation, turn: number): boolean {
   const writes = Object.values(conv.writes ?? {}).filter((w) => w.turn === turn);
   return writes.length > 0 && writes.every((w) => w.status === "discarded" && w.reason !== "conflict");
@@ -126,10 +126,9 @@ export function roundTagLabel(change: RoundChange): string {
   return `${verb} ${change.rows} ${change.rows === 1 ? "row" : "rows"}`;
 }
 
-/** "Changed data · 3 rows in orders", "Changed data · 5 rows in 2 tables", "Reverted · 3 rows restored". */
+/** "Changed data · 3 rows in orders", "Changed data · 5 rows in 2 tables", "Reverted · 3 rows in orders". */
 export function roundChangeText(change: RoundChange): string {
   const rows = `${change.rows} ${change.rows === 1 ? "row" : "rows"}`;
-  if (change.state === "reverted") return `Reverted · ${rows} restored`;
   const where = change.tables.length === 1 ? change.tables[0] : `${change.tables.length} tables`;
-  return `Changed data · ${rows} in ${where}`;
+  return `${change.state === "reverted" ? "Reverted" : "Changed data"} · ${rows} in ${where}`;
 }

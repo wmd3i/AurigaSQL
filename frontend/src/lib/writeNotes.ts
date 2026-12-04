@@ -3,12 +3,12 @@ import { declinedTurn } from "./writeState";
 import { changedWrites } from "./writeAnswers";
 
 const COPY: Record<WriteRejection["category"], (r: WriteRejection) => string> = {
-  already_matches: () => "No change made: the data already matches your request.",
-  no_rows: () => "No change made: no rows match your request.",
-  unsupported: () => "No change made: AurigaSQL can only add, edit or delete rows in one table. It can't change the table itself.",
-  unsafe_table: () => "No change made: changes to this table couldn't be undone afterwards, so they're not allowed.",
-  too_many_rows: (r) => `No change made: this would change ${r.rows} rows; at most ${r.limit} can be changed at once.`,
-  read_only: () => "No change made: this data source is read-only.",
+  already_matches: () => "No changes made: the data already matches your request.",
+  no_rows: () => "No changes made: no rows match your request.",
+  unsupported: () => "No changes made: AurigaSQL can only add, edit or delete rows in one table. It can't change the table itself.",
+  unsafe_table: () => "No changes made: changes to this table couldn't be undone afterwards, so they're not allowed.",
+  too_many_rows: (r) => `No changes made: this would change ${r.rows} rows; at most ${r.limit} can be changed at once.`,
+  read_only: () => "No changes made: this data source is read-only.",
 };
 
 /** User-facing line for a refused write; null for a category this version does not know. */
@@ -42,7 +42,7 @@ export function writeNoteFor(conv: Conversation, turn: number, answerText: strin
     const note = rejectionNote(rejection);
     if (note) return note;
   }
-  // After a declined write the turn closes with "The change was not applied.", which only repeats the card's "You declined this change" line.
+  // After a declined write the turn closes with "The change was not applied.", which only repeats the card's "No changes made" line.
   if (declinedTurn(conv, turn)) return null;
   // An applied write ends its turn with "Updated 3 rows in orders.", which only repeats the card's line.
   if (changedWrites(conv, turn).length > 0) return null;

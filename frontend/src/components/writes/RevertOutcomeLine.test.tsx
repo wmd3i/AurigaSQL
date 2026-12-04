@@ -12,13 +12,14 @@ const upd: WriteSummary = {
 describe("RevertOutcomeLine", () => {
   it("shows the restored rows under the line", () => {
     const html = text(renderToStaticMarkup(<RevertOutcomeLine variant="canvas" restoredRows={1} writes={[upd]} />));
-    expect(html).toContain("1 row restored");
-    expect(html).toContain("Restored rows");
+    expect(html).toContain("Restore 1 row in orders");
+    expect(html).toContain("pending");
+    expect(html).not.toContain("Restored rows");
   });
 
   it("is just the line when the writes are unknown", () => {
     const html = text(renderToStaticMarkup(<RevertOutcomeLine variant="chat" restoredRows={3} writes={[]} />));
-    expect(html).toContain("3 rows restored");
-    expect(html).not.toContain("Restored rows");
+    expect(html).toContain("Revert 3 rows");
+    expect(html).not.toContain("pending");
   });
 });

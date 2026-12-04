@@ -25,6 +25,22 @@ function countJsonRows(result: string): number | null {
   }
 }
 
+/** One line for a write_data result, from the runtime's reply to the agent. */
+function writeOutcome(result: string): string {
+  if (result.startsWith("Applied")) return "Approved and applied";
+  if (result.startsWith("Not applied (declined)")) return "Not approved";
+  if (result.startsWith("Not applied (timeout)")) return "No answer in time";
+  if (result.startsWith("Could not preview")) return "Could not preview the change";
+  return "Not applied";
+}
+
+/** One line for a revert_data result. */
+function revertOutcome(result: string): string {
+  if (result.startsWith("Reverted")) return "Approved and reverted";
+  if (result.startsWith("Not reverted (declined)")) return "Not approved";
+  return "Not reverted";
+}
+
 export function summarizeTool(toolName: string, rawResult: string): string {
   const result = stripSystemNote(rawResult);
   if (result.startsWith("Error")) return toolName === "get_schema"
@@ -82,6 +98,10 @@ export function summarizeTool(toolName: string, rawResult: string): string {
         return "Loaded column meanings";
       }
     }
+    case "write_data":
+      return writeOutcome(result);
+    case "revert_data":
+      return revertOutcome(result);
     default:
       return `Ran ${humanizeToolName(toolName).toLowerCase()}`;
   }

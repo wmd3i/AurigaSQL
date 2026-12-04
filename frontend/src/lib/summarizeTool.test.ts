@@ -84,4 +84,23 @@ describe("summarizeTool", () => {
     const result = "count\n-----\n42\n\n[SYSTEM NOTE: Remaining budget: 983.0/999.0]";
     expect(summarizeTool("execute_sql", result)).toBe("Returned 1 row");
   });
+
+  it.each([
+    ["Applied delete on satscores: 2 row(s) deleted (write W3). Continue.", "Approved and applied"],
+    ["Not applied (declined). Do not retry unless the user asks.", "Not approved"],
+    ["Not applied (timeout). Do not retry unless the user asks.", "No answer in time"],
+    ["Not applied (conflict). Do not retry unless the user asks.", "Not applied"],
+    ["Could not preview the statement: NOT NULL constraint failed: schools.DOC", "Could not preview the change"],
+    ["Writes to more than 1000 rows are not allowed.", "Not applied"],
+  ])("summarizes a write_data result: %s", (result, line) => {
+    expect(summarizeTool("write_data", result)).toBe(line);
+  });
+
+  it.each([
+    ["Reverted write W3 (1 write(s) undone: W3).", "Approved and reverted"],
+    ["Not reverted (declined).", "Not approved"],
+    ["Not reverted (blocked). Rows changed outside AurigaSQL.", "Not reverted"],
+  ])("summarizes a revert_data result: %s", (result, line) => {
+    expect(summarizeTool("revert_data", result)).toBe(line);
+  });
 });
