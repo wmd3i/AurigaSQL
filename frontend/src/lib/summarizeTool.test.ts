@@ -47,6 +47,24 @@ describe("summarizeTool", () => {
     expect(summarizeTool("run_postgres_readonly", result)).toBe("Returned 3 rows");
   });
 
+  it("reports the true total when a query tool capped its rows", () => {
+    const result = JSON.stringify({
+      dialect: "sqlite",
+      columns: ["id"],
+      row_count: 250,
+      returned_rows: 2,
+      truncated: true,
+      rows: [[0], [1]],
+    });
+    expect(summarizeTool("run_sqlite_readonly", result)).toBe("Returned 250 rows (first 2 shown)");
+    expect(summarizeTool("run_mysql_readonly", result)).toBe("Returned 250 rows (first 2 shown)");
+  });
+
+  it("counts compact array rows like object rows", () => {
+    const result = JSON.stringify({ dialect: "mysql", columns: ["n"], row_count: 1, returned_rows: 1, truncated: false, rows: [[3]] });
+    expect(summarizeTool("run_mysql_readonly", result)).toBe("Returned 1 row");
+  });
+
   it("falls back to returned_rows for SQL JSON payloads without row arrays", () => {
     const result = JSON.stringify({ dialect: "duckdb", returned_rows: 55, row_count: 55 }, null, 2);
     expect(summarizeTool("run_duckdb_readonly", result)).toBe("Returned 55 rows");
