@@ -57,13 +57,12 @@ export type ThreadFooter = { state: "ended" } | null;
 export type ConfirmData = {
   write?: WriteSummary;
   plan?: RevertPlan;
-  outcome?: RevertOutcome; // a revert that went through: "3 rows restored"
+  outcome?: RevertOutcome; // a revert that went through: "Add back 3 rows to orders"
   restored?: WriteSummary[]; // the writes that revert put back, shown as a table under the line
   onAnswerWrite?: (decision: "apply" | "discard") => void | Promise<void>;
   onAnswerRevert?: (decision: "revert" | "cancel") => void | Promise<void>;
   onDismissRevert?: () => void;
   settling?: boolean; // the agent is still finishing the write's turn
-  demoCopyOf?: string; // display name of a demo source: writes go to the user's copy
 };
 
 export type CardData = {
@@ -718,7 +717,7 @@ export function ThreadNodeCard({ data, selected }: NodeProps<CardNode>) {
   const groupSourceHandleStyle =
     tn.kind === "tool_group" ? { bottom: "auto", left: 160, top: 39 } : undefined;
   const dimmed = !!reverted && (isAnswer || tn.kind === "write_confirm");
-  // A confirm card that asks draws its own frame, so its Don't apply pop takes the whole card.
+  // A confirm card that asks draws its own frame, so its Cancel pop takes the whole card.
   const cardClassName =
     tn.kind === "tool_group" || askingConfirm
       ? cn(cardWidthClass, "transition-shadow")
@@ -948,7 +947,7 @@ export function ThreadNodeCard({ data, selected }: NodeProps<CardNode>) {
           />
         ) : tn.kind === "write_confirm" || tn.kind === "revert_confirm" ? (
           tn.kind === "write_confirm" && data.confirm?.write ? (
-            <WriteConfirmCard variant="canvas" write={data.confirm.write} settling={data.confirm.settling} demoCopyOf={data.confirm.demoCopyOf} onAnswer={(d) => data.confirm?.onAnswerWrite?.(d)} />
+            <WriteConfirmCard variant="canvas" write={data.confirm.write} settling={data.confirm.settling} onAnswer={(d) => data.confirm?.onAnswerWrite?.(d)} />
           ) : tn.kind === "revert_confirm" && data.confirm?.plan ? (
             <RevertConfirmCard
               variant="canvas"
@@ -1060,7 +1059,7 @@ export function ThreadNodeCard({ data, selected }: NodeProps<CardNode>) {
 
             {isAnswer ? (
               data.changed?.length ? (
-                <WriteRowsResult writes={data.changed} variant="canvas" />
+                <WriteRowsResult writes={data.changed} />
               ) : (
                 <WriteNoteGate hide={!!hideResult}><FinalAnswerPreview result={result} /></WriteNoteGate>
               )

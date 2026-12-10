@@ -1,5 +1,5 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import type { RevertPlan, WriteSummary } from "../../state/types";
 import { WriteConfirmCard } from "./WriteConfirmCard";
 import { RevertConfirmCard } from "./RevertConfirmCard";
@@ -27,68 +27,46 @@ function plan(over: Partial<RevertPlan>): RevertPlan {
 }
 
 describe("WriteConfirmCard", () => {
-  it("asks a question, shows the rows as before → after and names the action on the primary button", () => {
+  it("asks a question, shows the rows as before → after and offers Cancel / Apply change", () => {
     const html = renderToStaticMarkup(<WriteConfirmCard variant="chat" write={write} onAnswer={noop} />);
     expect(text(html)).toContain("Update 2 rows in orders?");
     expect(html).not.toContain("paused until you answer");
     expect(text(html)).toContain("id status 1042 pending → cancelled 1043 pending → cancelled");
     expect(html).toContain("<s class=\"rounded bg-danger-soft px-1 text-danger\">pending</s>");
     expect(text(html)).toContain("Nothing changes until you confirm");
-    expect(html).toContain(">Don&#x27;t apply</button>");
-    expect(html).toContain(">Update 2 rows</button>");
-    expect(html.indexOf("Don&#x27;t apply")).toBeLessThan(html.indexOf(">Update 2 rows<"));
+    expect(html).toContain(">Cancel</button>");
+    expect(html).toContain(">Apply change</button>");
+    expect(html.indexOf(">Cancel<")).toBeLessThan(html.indexOf(">Apply change<"));
     expect(html).not.toContain("aria-label");
   });
 
   it("renders the same content on the canvas", () => {
     const html = renderToStaticMarkup(<WriteConfirmCard variant="canvas" write={write} onAnswer={noop} />);
     expect(text(html)).toContain("Update 2 rows in orders?");
-    expect(html).toContain(">Update 2 rows</button>");
+    expect(html).toContain(">Apply change</button>");
   });
 
-  it("on a demo source the pending card says the change goes to the user's copy", () => {
-    const html = renderToStaticMarkup(<WriteConfirmCard variant="chat" write={write} onAnswer={noop} demoCopyOf="Financial" />);
-    expect(html.replace(/<[^>]+>/g, "")).toContain("This only changes your copy of Financial; the original demo data stays safe.");
-    expect(html).not.toContain("Data Source panel");
-    expect(html).toContain("<b>Financial</b>");
-  });
-
-  describe("with the reset switch on", () => {
-    afterEach(() => vi.unstubAllEnvs());
-    it("points at Reset in the Data Source panel", () => {
-      vi.stubEnv("VITE_SHOW_DEMO_RESET", "true");
-      const html = renderToStaticMarkup(<WriteConfirmCard variant="chat" write={write} onAnswer={noop} demoCopyOf="Financial" />);
-      expect(html.replace(/<[^>]+>/g, "")).toContain("This only changes your copy of Financial. Reset it anytime from the Data Source panel.");
-    });
-  });
-
-  it("without demoCopyOf there is no copy note", () => {
-    const html = renderToStaticMarkup(<WriteConfirmCard variant="canvas" write={write} onAnswer={noop} />);
-    expect(html).not.toContain("This changes your copy of");
-  });
-
-  it("settled cards never show the copy note", () => {
-    for (const status of ["applied", "discarded"] as const) {
-      const html = renderToStaticMarkup(<WriteConfirmCard variant="chat" write={{ ...write, status }} onAnswer={noop} demoCopyOf="Financial" />);
-      expect(html).not.toContain("This changes your copy of");
-    }
+  it("shows no demo-copy note under the rows", () => {
+    const html = renderToStaticMarkup(<WriteConfirmCard variant="chat" write={write} onAnswer={noop} />);
+    expect(html).not.toContain("your copy of");
+    expect(html).not.toContain("demo data stays safe");
   });
 
   it("collapses a discarded write to one line without buttons", () => {
     const html = renderToStaticMarkup(<WriteConfirmCard variant="chat" write={{ ...write, status: "discarded" }} onAnswer={noop} />);
-    expect(html).toContain("You declined this change · nothing was changed");
+    expect(html).toContain("No changes made");
     expect(html).not.toContain("<button");
   });
 
-  it.each(["applied", "reverted"] as const)("reads Applied for a %s write in chat (the round frame shows a revert)", (status) => {
+  it.each(["applied", "reverted"] as const)("reads the write line for a %s write in chat (the round frame shows a revert)", (status) => {
     const html = renderToStaticMarkup(<WriteConfirmCard variant="chat" write={{ ...write, rowCount: 1, status }} onAnswer={noop} />);
-    expect(html).toContain("Updated 1 row in orders");
+    expect(html).toContain("Update 1 row in orders");
     expect(html).not.toContain("<button");
   });
 
   it.each([
-    ["applied", "Updated 1 row in orders"],
-    ["reset", "Updated 1 row in orders"],
+    ["applied", "Update 1 row in orders"],
+    ["reset", "Update 1 row in orders"],
     ["reverted", "Reverted"],
   ] as const)("keeps one line for a %s write on the canvas", (status, line) => {
     const html = renderToStaticMarkup(<WriteConfirmCard variant="canvas" write={{ ...write, rowCount: 1, status }} onAnswer={noop} />);
@@ -105,7 +83,7 @@ describe("WriteConfirmCard", () => {
     const declined = renderToStaticMarkup(
       <WriteConfirmCard variant="chat" write={{ ...write, status: "discarded", reason: "declined" }} onAnswer={noop} />,
     );
-    expect(declined).toContain("You declined this change");
+    expect(declined).toContain("No changes made");
   });
 
   it("keys rows by the write's primary key and lists inserted values", () => {
@@ -116,14 +94,14 @@ describe("WriteConfirmCard", () => {
     const html = renderToStaticMarkup(<WriteConfirmCard variant="chat" write={pgWrite} onAnswer={noop} />);
     expect(text(html)).toContain("Add 1 row to orders?");
     expect(text(html)).toContain("customer_id name 8 Cy");
-    expect(html).toContain(">Add 1 row</button>");
+    expect(html).toContain(">Apply change</button>");
   });
 });
 
 describe("RevertOutcomeLine", () => {
-  it("shows how many rows a settled revert restored, in the collapsed style", () => {
+  it("shows how many rows a settled revert touched, in the collapsed style", () => {
     const html = renderToStaticMarkup(<RevertOutcomeLine variant="chat" restoredRows={3} writes={[]} />);
-    expect(html).toContain(">3 rows restored<");
+    expect(html).toContain(">Revert 3 rows<");
     expect(html).toContain("text-muted");
     expect(html).not.toContain("<button");
   });
@@ -293,13 +271,13 @@ describe("guardAnswer", () => {
   });
 });
 
-describe("WriteConfirmCard after Don't apply", () => {
-  it("reads Discarded at once, while the turn is still ending and after it", () => {
+describe("WriteConfirmCard after Cancel", () => {
+  it("reads No changes made at once, while the turn is still ending and after it", () => {
     const declined = { ...write, status: "discarded" as const, reason: "declined" };
     for (const settling of [true, false]) {
       for (const variant of ["chat", "canvas"] as const) {
         const html = renderToStaticMarkup(<WriteConfirmCard variant={variant} write={declined} settling={settling} onAnswer={noop} />);
-        expect(html).toContain("You declined this change · nothing was changed");
+        expect(html).toContain("No changes made");
         expect(html).not.toContain("Processing");
       }
     }
@@ -312,10 +290,11 @@ describe("WriteConfirmCard after Don't apply", () => {
 });
 
 describe("WriteConfirmCard once applied", () => {
-  it("waits for the round's result before showing the line in chat, not on the canvas", () => {
+  it("waits for the round's result before showing the line, in chat and on the canvas", () => {
     const applied = { ...write, status: "applied" as const };
-    expect(renderToStaticMarkup(<WriteConfirmCard variant="chat" write={applied} settling onAnswer={noop} />)).toBe("");
-    expect(renderToStaticMarkup(<WriteConfirmCard variant="chat" write={applied} onAnswer={noop} />)).toContain("Updated 2 rows in orders");
-    expect(renderToStaticMarkup(<WriteConfirmCard variant="canvas" write={applied} settling onAnswer={noop} />)).toContain("Updated 2 rows in orders");
+    for (const variant of ["chat", "canvas"] as const) {
+      expect(renderToStaticMarkup(<WriteConfirmCard variant={variant} write={applied} settling onAnswer={noop} />)).toBe("");
+      expect(renderToStaticMarkup(<WriteConfirmCard variant={variant} write={applied} onAnswer={noop} />)).toContain("Update 2 rows in orders");
+    }
   });
 });

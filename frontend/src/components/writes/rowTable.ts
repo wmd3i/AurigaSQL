@@ -60,26 +60,29 @@ export function rowsLabel(n: number): string {
 
 const VERBS: Record<string, [string, string]> = { insert: ["Add", "to"], update: ["Update", "in"], delete: ["Delete", "from"] };
 
-/** "Update 3 rows in orders?", "Add 1 row to orders?", "Delete 2 rows from orders?" */
-export function writeQuestion(kind: string, rowCount: number, table: string): string {
+/** A write in one line, as the settled card shows it: "Update 3 rows in orders", "Add 1 row to orders". */
+export function writeLine(kind: string, rowCount: number, table: string): string {
   const [verb, prep] = VERBS[kind] ?? ["Change", "in"];
-  return `${verb} ${rowsLabel(rowCount)} ${prep} ${table}?`;
-}
-
-const DONE: Record<string, [string, string]> = { insert: ["Added", "to"], update: ["Updated", "in"], delete: ["Deleted", "from"] };
-
-/** A settled write in one line: "Updated 3 rows in orders", "Added 1 row to orders". */
-export function writeDone(kind: string, rowCount: number, table: string): string {
-  const [verb, prep] = DONE[kind] ?? ["Changed", "in"];
   return `${verb} ${rowsLabel(rowCount)} ${prep} ${table}`;
 }
 
-/** "3 rows restored" */
-export function restoredLine(rows: number): string {
-  return `${rowsLabel(rows)} restored`;
+/** The confirm card's question: "Update 3 rows in orders?", "Delete 2 rows from orders?" */
+export function writeQuestion(kind: string, rowCount: number, table: string): string {
+  return `${writeLine(kind, rowCount, table)}?`;
 }
 
-/** The primary button: the action itself, "Update 3 rows". */
-export function writeAction(kind: string, rowCount: number): string {
-  return `${(VERBS[kind] ?? ["Change"])[0]} ${rowsLabel(rowCount)}`;
+const UNDO: Record<string, [string, string]> = { insert: ["Remove", "from"], delete: ["Add back", "to"], update: ["Restore", "in"] };
+
+/** A revert that went through, by what it did to the rows: "Remove 1 row from schools" (an insert
+ *  undone), "Add back 182 rows to satscores" (a delete undone), "Restore 3 rows in orders" (an
+ *  update undone). Mixed kinds, or writes no longer known: "Revert 5 rows in 2 tables", "Revert 3 rows". */
+export function revertLine(rows: number, writes: { kind: string; table: string }[]): string {
+  const count = rowsLabel(rows);
+  if (writes.length === 0) return `Revert ${count}`;
+  const tables = [...new Set(writes.map((w) => w.table))];
+  const where = tables.length === 1 ? tables[0] : `${tables.length} tables`;
+  const kinds = new Set(writes.map((w) => w.kind));
+  const undo = kinds.size === 1 ? UNDO[writes[0]!.kind] : undefined;
+  return undo ? `${undo[0]} ${count} ${undo[1]} ${where}` : `Revert ${count} in ${where}`;
 }
+

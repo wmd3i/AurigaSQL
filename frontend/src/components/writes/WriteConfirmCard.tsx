@@ -1,29 +1,22 @@
 import { useState } from "react";
-import { Pencil } from "lucide-react";
 import type { WriteSummary } from "../../state/types";
 import { cn } from "../../lib/cn";
 import { BubblePop, usePopDismiss } from "./BubblePop";
 import { CardButtons, CardError, ConfirmShell, type CardVariant } from "./ConfirmShell";
 import { guardAnswer } from "./guardAnswer";
 import { RowDiffTable } from "./RowDiffTable";
-import { diffTable, writeAction, writeDone, writeQuestion } from "./rowTable";
-import { showDemoReset } from "../../lib/demoReset";
+import { diffTable, writeLine, writeQuestion } from "./rowTable";
 
-/** The rest of the demo-copy note: it points at Reset only when the UI offers it. */
-function demoNoteTail(): string {
-  return showDemoReset() ? ". Reset it anytime from the Data Source panel." : "; the original demo data stays safe.";
-}
+export const DISCARDED_LINE = "No changes made";
 
-export const DISCARDED_LINE = "You declined this change · nothing was changed";
-
-/** The settled card as one muted line. A reset write reads "Updated …" like an applied one. A
- *  reverted write still reads "Updated …" in chat: the round's grey frame and its "Reverted" tag
+/** The settled card as one muted line. A reset write reads "Update …" like an applied one. A
+ *  reverted write still reads "Update …" in chat: the round's grey frame and its "Reverted" tag
  *  say it was undone. */
 function collapsedLine(write: WriteSummary, variant: CardVariant): string {
   if (write.status === "discarded") {
     return write.reason === "conflict" ? "Not applied: data changed since preview" : DISCARDED_LINE;
   }
-  if (write.status === "applied" || write.status === "reset" || variant === "chat") return writeDone(write.kind, write.rowCount, write.table);
+  if (write.status === "applied" || write.status === "reset" || variant === "chat") return writeLine(write.kind, write.rowCount, write.table);
   return "Reverted";
 }
 
@@ -42,13 +35,11 @@ export function WriteConfirmCard({
   write,
   onAnswer,
   settling = false,
-  demoCopyOf,
 }: {
   variant: CardVariant;
   write: WriteSummary;
   onAnswer: (decision: "apply" | "discard") => void | Promise<void>;
   settling?: boolean; // the agent is still finishing this write's turn
-  demoCopyOf?: string; // display name of the demo source: the change goes to the user's copy of it
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -56,10 +47,10 @@ export function WriteConfirmCard({
 
   const declined = (write.status === "pending" && pop.phase === "popped")
     || (write.status === "discarded" && write.reason !== "conflict" && pop.phase !== "popping");
-  // Don't apply ends the turn on the server right away, so the card settles as soon as the burst is over.
+  // Cancel ends the turn on the server right away, so the card settles as soon as the burst is over.
   if (declined) return <Line text={DISCARDED_LINE} variant={variant} />;
-  // In chat the "Updated 3 rows in orders" line waits for the round's result, like the round's frame.
-  if (write.status === "applied" && variant === "chat" && settling) return null;
+  // The "Update 3 rows in orders" line waits for the round's result, in chat and on the canvas.
+  if (write.status === "applied" && settling) return null;
   if (write.status !== "pending" && pop.phase !== "popping") {
     return <Line text={collapsedLine(write, variant)} variant={variant} error={error} />;
   }
@@ -85,20 +76,12 @@ export function WriteConfirmCard({
         title={writeQuestion(write.kind, write.rowCount, write.table)}
       >
         <RowDiffTable table={diffTable(write.kind, write.rows, write.pk)} />
-        {demoCopyOf && (
-          <div className="mt-3 flex items-center gap-1.5 text-[12px] text-accent">
-            <Pencil className="h-3 w-3 shrink-0" />
-            <span className="min-w-0 truncate" title={`This only changes your copy of ${demoCopyOf}${demoNoteTail()}`}>
-              This only changes your copy of <b>{demoCopyOf}</b>{demoNoteTail()}
-            </span>
-          </div>
-        )}
         <CardError message={error} />
         <CardButtons
           disabled={busy}
           note="Nothing changes until you confirm"
-          secondary={{ label: "Don't apply", onClick: () => void discard() }}
-          primary={{ label: writeAction(write.kind, write.rowCount), onClick: () => void apply() }}
+          secondary={{ label: "Cancel", onClick: () => void discard() }}
+          primary={{ label: "Apply change", onClick: () => void apply() }}
         />
       </ConfirmShell>
     </BubblePop>

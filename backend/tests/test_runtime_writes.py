@@ -225,7 +225,7 @@ class RuntimeWriteTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_discard_leaves_data_unchanged(self):
         await self.add_session("a")
-        # Only one model reply is scripted: Don't apply ends the turn without asking the model again.
+        # Only one model reply is scripted: Cancel ends the turn without asking the model again.
         with patch("runtime.runtime.RegistryLiteLLMConnector", scripted(tool_call("write_data", {"sql": BUMP_SQL}))):
             turn = self.start_turn("a")
             await self.wait_for_event("a", "write_confirmation_request")

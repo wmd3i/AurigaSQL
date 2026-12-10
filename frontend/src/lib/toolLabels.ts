@@ -26,6 +26,9 @@ const TOOL_LABELS: Record<string, string> = {
   validate_postgres_query: "Validate SQL",
   validate_sql: "Validate SQL",
   validate_sqlite_query: "Validate SQL",
+  // The write tools only ask; the confirm card and the result line say what changed.
+  write_data: "Request approval",
+  revert_data: "Request revert",
 };
 
 function humanizeToolSubject(raw: string): string {

@@ -143,8 +143,8 @@ describe("roundChange", () => {
   it("reads reverted once every applied write is reverted, counting restored rows", () => {
     const all = roundChange(c({ a: w("a", "reverted", "orders", 1), b: w("b", "reverted", "orders", 2) }), 0)!;
     expect(all.state).toBe("reverted");
-    expect(roundChangeText(all)).toBe("Reverted · 3 rows restored");
-    expect(roundChangeText(roundChange(c({ a: w("a", "reverted", "orders", 1) }), 0)!)).toBe("Reverted · 1 row restored");
+    expect(roundChangeText(all)).toBe("Reverted · 3 rows in orders");
+    expect(roundChangeText(roundChange(c({ a: w("a", "reverted", "orders", 1) }), 0)!)).toBe("Reverted · 1 row in orders");
     expect(roundChange(c({ a: w("a", "reverted"), b: w("b", "applied", "orders", 2) }), 0)).toEqual({ state: "changed", rows: 2, tables: ["orders"], kinds: ["update"] });
   });
 

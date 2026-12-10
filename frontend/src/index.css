@@ -376,7 +376,7 @@ body {
   border-color: var(--line);
 }
 
-/* "Don't apply" / "Cancel" on a confirm card: the card swells, bursts into bubbles and fades. */
+/* "Cancel" on a confirm card: the card swells, bursts into bubbles and fades. */
 @keyframes confirm-pop {
   0% { transform: scale(1); opacity: 1; }
   45% { transform: scale(1.02); opacity: 1; }

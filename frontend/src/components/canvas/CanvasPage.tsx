@@ -41,6 +41,7 @@ import { shouldTriggerRevertShortcut } from "./revertShortcut";
 import { declinedTurn, isTurnReverted, quietTurn, revertStateForTurn, roundChange } from "../../lib/writeState";
 import { canFollowUpFrom } from "../../lib/followUpCards";
 import { changedWrites, restoredWrites, withWriteAnswers } from "../../lib/writeAnswers";
+import { appliedWhileRunningHidden } from "./appliedWhileRunning";
 import { FOLLOW_UP_HANDLE_TOP, FOLLOW_UP_SOURCE_HANDLE, FOLLOW_UP_TARGET_HANDLE, ThreadNodeCard, toolHandleId, type CardContent, type CardData, type CardNode } from "./ThreadNodeCard";
 import { DRAFT_CARD_TOP, FloatingDraftNode, type FloatingDraftNodeT } from "./FloatingDraftNode";
 import { FollowUpEdge } from "./FollowUpEdge";
@@ -210,7 +211,7 @@ function stripSqlFence(text: string): string {
 }
 
 /** Drops the agent's words that follow a declined write in its turn: they only repeat the card's
- *  "You declined this change" line. */
+ *  "No changes made" line. */
 function afterDeclineHidden(conv: Conversation, nodes: CardContent[]): CardContent[] {
   let turn = -1;
   let declinedSeen = false;
@@ -520,7 +521,7 @@ function CanvasInner(props: {
       base.push({ id: "pending-question", kind: "agent_question", body: conv.pendingQuestion });
     }
     const tail = syntheticTail(conv, Math.max(0, base.filter((node) => node.kind === "question").length - 1));
-    const nodes = withWriteAnswers(conv, afterDeclineHidden(conv, [...base, ...(tail ? [tail] : [])]));
+    const nodes = withWriteAnswers(conv, appliedWhileRunningHidden(conv, afterDeclineHidden(conv, [...base, ...(tail ? [tail] : [])]), isRunningConversation(conv)));
     return nodes.filter((node) => !isRedundantFinalTextNode(node, nodes));
   }, []);
 
@@ -1367,7 +1368,6 @@ function CanvasInner(props: {
                       onAnswerRevert: (decision) => props.onAnswerRevert?.(conv.id, tn.refId ?? "", decision),
                       onDismissRevert: () => props.onDismissRevert?.(conv.id),
                       settling: isRunningConversation(conv) && turn === lastTurn,
-                      demoCopyOf: conv.source?.source_type === "demo" ? conv.source.display_name : undefined,
                     }
                   : undefined,
               actionGap: rowGapY,

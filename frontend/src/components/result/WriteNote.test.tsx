@@ -4,8 +4,8 @@ import { WriteNote, WriteNoteGate } from "./WriteNote";
 
 describe("WriteNote", () => {
   it("renders the text as muted plain text", () => {
-    const html = renderToStaticMarkup(<WriteNote text="No change made: <b>x</b>" />);
-    expect(html).toContain("No change made: &lt;b&gt;x&lt;/b&gt;");
+    const html = renderToStaticMarkup(<WriteNote text="No changes made: <b>x</b>" />);
+    expect(html).toContain("No changes made: &lt;b&gt;x&lt;/b&gt;");
     expect(html).toContain("text-faint");
   });
   it("carries its own bottom margin so no wrapper is needed", () => {
@@ -18,11 +18,11 @@ describe("WriteNote", () => {
 
 describe("WriteNoteGate", () => {
   const round = (hide: boolean) => renderToStaticMarkup(
-    <div><WriteNote text="No change made." /><WriteNoteGate hide={hide}><table>rows</table></WriteNoteGate></div>,
+    <div><WriteNote text="No changes made." /><WriteNoteGate hide={hide}><table>rows</table></WriteNoteGate></div>,
   );
   it("shows only the note for a note-only round", () => {
     const html = round(true);
-    expect(html).toContain("No change made.");
+    expect(html).toContain("No changes made.");
     expect(html).not.toContain("<table>");
   });
   it("keeps the result for a normal round or one with an applied write", () => {

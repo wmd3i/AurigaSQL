@@ -19,12 +19,12 @@ describe("rejectionNote", () => {
   it("maps each category to its exact copy", () => {
     const n = (category: string, rows: number | null = null, limit: number | null = null) =>
       rejectionNote({ category: category as never, rows, limit });
-    expect(n("already_matches")).toBe("No change made: the data already matches your request.");
-    expect(n("no_rows")).toBe("No change made: no rows match your request.");
-    expect(n("unsupported")).toBe("No change made: AurigaSQL can only add, edit or delete rows in one table. It can't change the table itself.");
-    expect(n("unsafe_table")).toBe("No change made: changes to this table couldn't be undone afterwards, so they're not allowed.");
-    expect(n("too_many_rows", 12, 10)).toBe("No change made: this would change 12 rows; at most 10 can be changed at once.");
-    expect(n("read_only")).toBe("No change made: this data source is read-only.");
+    expect(n("already_matches")).toBe("No changes made: the data already matches your request.");
+    expect(n("no_rows")).toBe("No changes made: no rows match your request.");
+    expect(n("unsupported")).toBe("No changes made: AurigaSQL can only add, edit or delete rows in one table. It can't change the table itself.");
+    expect(n("unsafe_table")).toBe("No changes made: changes to this table couldn't be undone afterwards, so they're not allowed.");
+    expect(n("too_many_rows", 12, 10)).toBe("No changes made: this would change 12 rows; at most 10 can be changed at once.");
+    expect(n("read_only")).toBe("No changes made: this data source is read-only.");
   });
 });
 
@@ -58,9 +58,9 @@ describe("writeNoteFor", () => {
   const rejections = { 0: { category: "no_rows" as const, rows: null, limit: null } };
 
   it("shows the rejection note when nothing was written in that turn", () => {
-    expect(writeNoteFor(conv({ writeRejections: rejections }), 0, null)).toBe("No change made: no rows match your request.");
+    expect(writeNoteFor(conv({ writeRejections: rejections }), 0, null)).toBe("No changes made: no rows match your request.");
     expect(writeNoteFor(conv({ writeRejections: rejections, writes: { w1: write("discarded") } }), 0, null))
-      .toBe("No change made: no rows match your request.");
+      .toBe("No changes made: no rows match your request.");
   });
 
   it("hides it when a write in that turn was applied, reverted or pending", () => {
@@ -72,7 +72,7 @@ describe("writeNoteFor", () => {
   });
 
   it("prefers the rejection note over prose", () => {
-    expect(writeNoteFor(conv({ writeRejections: rejections }), 0, "I could not.")).toBe("No change made: no rows match your request.");
+    expect(writeNoteFor(conv({ writeRejections: rejections }), 0, "I could not.")).toBe("No changes made: no rows match your request.");
   });
 
   it("shows prose for test_write sources only", () => {
