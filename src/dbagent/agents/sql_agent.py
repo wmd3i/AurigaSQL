@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -9,7 +10,17 @@ from typing import Any, Callable
 
 logger = logging.getLogger(__name__)
 
-from dbagent.agents.dbtools import DBType, build_tool_handler_map, build_llm_tools, list_duckdb_tables, list_sqlite_tables
+_SQL_FENCE_RE = re.compile(r"```(?:sqlite|sql)?[ \t]*\n?(.*?)```", re.DOTALL | re.IGNORECASE)
+
+from dbagent.agents import dbtools, mschema
+from dbagent.agents.dbtools import (
+    DBType,
+    build_llm_tools,
+    build_tool_handler_map,
+    database_connection_scope,
+    list_duckdb_tables,
+    list_sqlite_tables,
+)
 from dbagent.agents.interaction_tools import (
     build_interaction_handlers,
     build_interaction_tool_schemas,
@@ -28,6 +39,9 @@ class AgentRunOutput:
     trajectory_path: str | None
     usage: UsageStats
     llm_call_count: int
+    # What the caller-supplied schema plan actually produced (see
+    # SQLAgent._apply_schema_plan); None when no plan was given.
+    schema_applied: dict[str, Any] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -55,9 +69,13 @@ class SQLAgent:
         on_progress: Callable[[str, str | None], None] | None = None,
         enable_writes: bool = False,
         stop_after_tools: Callable[[], str | None] | None = None,
+        schema: dict[str, Any] | None = None,
     ) -> AgentRunOutput:
         """``stop_after_tools`` is checked after each batch of tool calls. When it returns text,
-        the run ends there with that text as the closing assistant message, without another model call."""
+        the run ends there with that text as the closing assistant message, without another model call.
+
+        ``schema`` is an optional M-Schema plan (see ``_apply_schema_plan``); without one the
+        prompt carries the default DDL schema section."""
         tool_handler_map = build_tool_handler_map()
         # Product interaction tools are optional: knowledge appears only when a
         # datasource ships metadata, while ask is available whenever the frontend
@@ -81,10 +99,14 @@ class SQLAgent:
                 )
             )
         tools = build_llm_tools(db_type=db_type, extra_tools=extra_tools)
+        schema_applied, schema_reader = self._apply_schema_plan(
+            db_type, db_path, schema, tools, tool_handler_map, resumed=bool(resume_messages)
+        )
         system_prompt = self._build_system_prompt(
             db_type=db_type,
             db_path=db_path,
             on_progress=on_progress,
+            schema_reader=schema_reader,
         )
         trajectory_path = str(log_dir / "trajectory.json") if log_dir else None
         llm_responses_path = str(log_dir / "llm_responses.jsonl") if log_dir else None
@@ -147,6 +169,7 @@ class SQLAgent:
                     trajectory_path=trajectory_path,
                     usage=total_usage,
                     llm_call_count=turn,
+                    schema_applied=schema_applied,
                 )
 
             handled_any = False
@@ -202,6 +225,7 @@ class SQLAgent:
                     trajectory_path=trajectory_path,
                     usage=total_usage,
                     llm_call_count=turn,
+                    schema_applied=schema_applied,
                 )
 
         if trajectory_path:
@@ -224,6 +248,7 @@ class SQLAgent:
             trajectory_path=trajectory_path,
             usage=total_usage,
             llm_call_count=turn,
+            schema_applied=schema_applied,
         )
 
     def _build_system_prompt(
@@ -231,12 +256,16 @@ class SQLAgent:
         db_type: DBType,
         db_path: str | None,
         on_progress: Callable[[str, str | None], None] | None = None,
+        schema_reader: Callable[[str], str | None] | None = None,
     ) -> str:
-        def inspect_schema(reader: Callable[[str], str], path: str) -> str:
+        """``schema_reader`` replaces the default schema section (DDL for SQLite and
+        DuckDB, none for Postgres and MySQL) when given; it may return None or an empty
+        string for "no schema section"."""
+        def inspect_schema(reader: Callable[[str], str | None], path: str) -> str:
             if on_progress:
                 on_progress("reading_schema", None)
             try:
-                schema = reader(path)
+                schema = reader(path) or ""
                 # The database readers return errors as text for tool callers.
                 # A prompt must never treat that text as a successfully read schema.
                 if schema.lstrip().startswith("Error fetching "):
@@ -275,16 +304,12 @@ class SQLAgent:
                 "you return is one the question asks for, and nothing it asks for is missing. "
                 "The final answer must contain only one SQL query in a single fenced code block like ```sql ... ```, with no explanation before or after it. "
             )
-            if db_path:
-                base += f"\n\nDatabase schema:\n{inspect_schema(list_sqlite_tables, db_path)}"
         elif db_type == DBType.DUCKDB:
             base += (
                 "Before giving the final answer for a DuckDB task, always validate the final SQL with the validate_duckdb_query tool. "
                 "If validation fails, revise the SQL and validate again. "
                 "The final answer must contain only one SQL query in a single fenced code block like ```sql ... ```, with no explanation before or after it. "
             )
-            if db_path:
-                base += f"\n\nDatabase schema:\n{inspect_schema(list_duckdb_tables, db_path)}"
         elif db_type == DBType.POSTGRES:
             base += (
                 "For a PostgreSQL task, test your query before finalizing it: run it with run_postgres_readonly to confirm the results look "
@@ -300,7 +325,164 @@ class SQLAgent:
                 "Always run and validate the final SQL before answering; if either reports an error or an unexpected result, revise the SQL "
                 "and check again. "
             )
+        reader = schema_reader or self._ddl_schema_reader(db_type)
+        if db_path and reader is not None:
+            schema_text = inspect_schema(reader, db_path)
+            if schema_text:
+                base += f"\n\nDatabase schema:\n{schema_text}"
         return base
+
+    @staticmethod
+    def _ddl_schema_reader(db_type: DBType) -> Callable[[str], str] | None:
+        """The default schema section: DDL for file databases, none for server databases."""
+        # Looked up at call time so tests can patch the module-level readers.
+        if db_type == DBType.SQLITE:
+            return list_sqlite_tables
+        if db_type == DBType.DUCKDB:
+            return list_duckdb_tables
+        return None
+
+    @staticmethod
+    def _apply_schema_plan(
+        db_type: DBType,
+        db_path: str | None,
+        schema: dict[str, Any] | None,
+        tools: list[dict[str, Any]],
+        handlers: dict[str, Any],
+        resumed: bool = False,
+    ) -> tuple[dict[str, Any] | None, Callable[[str], str | None] | None]:
+        """Apply a caller-supplied M-Schema plan.
+
+        Returns ``(schema_applied, schema_reader)``. ``schema_reader`` renders the
+        prompt's schema section, or is None to keep the default DDL section; the
+        prompt builder runs it inside its schema-inspection step, so progress events
+        and the stop-on-unreadable-schema rule apply to it as well. It falls back to
+        DDL when M-Schema fails, is too large or is empty.
+        With ``placement == "tool"`` the schema tool's handler and description are
+        replaced in place (names unchanged) and ``schema_applied`` is filled in by
+        the first call. ``resumed`` (a follow-up turn replaying an earlier
+        conversation) skips the prompt rendering the model would never see and
+        reports neutral values (``chars`` 0).
+        """
+        if schema is None:
+            return None, None
+        descriptions = schema.get("descriptions")
+        if schema.get("descriptions_source") == "file":
+            descriptions_source = "file"
+        elif db_type == DBType.SQLITE and db_path and (Path(db_path).parent / "database_description").is_dir():
+            descriptions_source = "adjacent"
+        else:
+            descriptions_source = "none"
+        applied: dict[str, Any] = {
+            "requested": schema.get("format", "mschema"),
+            "applied": "mschema",
+            "placement": schema.get("placement"),
+            "descriptions_source": descriptions_source,
+            "fallback_reason": None,
+            "chars": 0,
+        }
+        if db_type not in (DBType.SQLITE, DBType.DUCKDB, DBType.POSTGRES):
+            # M-Schema has no renderer for this engine (MySQL); keep the default tools and prompt.
+            applied.update(applied="none", fallback_reason="unsupported_db_type")
+            logger.warning("mschema_unsupported_db_type db_type=%s", db_type.value)
+            return applied, None
+
+        if applied["placement"] == "tool":
+            # Distinguishes "M-Schema tool offered but never called" (0) from a real render.
+            applied["tool_calls"] = 0
+            if db_type == DBType.SQLITE:
+                tool_name, description = "list_sqlite_tables", mschema.SQLITE_MSCHEMA_TOOL_DESCRIPTION
+                render = lambda **kw: mschema.render_sqlite_db(kw["db_path"], descriptions=descriptions)
+                fallback = lambda **kw: dbtools.list_sqlite_tables(kw["db_path"])
+            elif db_type == DBType.DUCKDB:
+                tool_name, description = "list_duckdb_tables", mschema.DUCKDB_MSCHEMA_TOOL_DESCRIPTION
+                render = lambda **kw: mschema.render_duckdb_db(kw["db_path"], descriptions=descriptions)
+                fallback = lambda **kw: dbtools.list_duckdb_tables(kw["db_path"])
+            else:
+                tool_name, description = "describe_postgres_table", mschema.POSTGRES_MSCHEMA_TOOL_DESCRIPTION
+                render = lambda **kw: mschema.render_postgres_table(
+                    kw["table_name"], kw.get("schema"), descriptions=descriptions
+                )
+                fallback = lambda **kw: dbtools.describe_postgres_table(kw["table_name"], kw.get("schema"))
+            calls = 0
+            # sqlite/duckdb renderers return "Error..." strings on failure; for
+            # Postgres an "Error: ..." string is a genuine per-table answer.
+            error_string_is_failure = db_type != DBType.POSTGRES
+
+            def handler(**kw: Any) -> str:
+                nonlocal calls
+                calls += 1
+                applied["tool_calls"] = calls
+                try:
+                    output, reason = render(**kw), None
+                    if error_string_is_failure and isinstance(output, str) and output.startswith("Error"):
+                        reason = f"render_error: {output}"
+                        logger.warning("mschema_tool_failed_fallback_to_ddl tool=%s error=%s", tool_name, output)
+                        output = fallback(**kw)
+                except Exception as exc:
+                    reason = f"render_error: {type(exc).__name__}: {exc}"
+                    logger.warning("mschema_tool_failed_fallback_to_ddl tool=%s error=%s", tool_name, exc)
+                    output = fallback(**kw)
+                if applied["fallback_reason"] is None:
+                    applied["fallback_reason"] = reason
+                if calls == 1:
+                    applied["chars"] = len(str(output))
+                    if reason is not None:
+                        applied["applied"] = "ddl"
+                return output
+
+            handlers[tool_name] = handler
+            for index, tool in enumerate(tools):
+                if tool.get("function", {}).get("name") == tool_name:
+                    tools[index] = {**tool, "function": {**tool["function"], "description": description}}
+            return applied, None
+
+        # placement == "prompt": whole-database M-Schema in the system prompt.
+        if resumed:
+            return applied, None
+        if not db_path:
+            applied.update(applied="none", fallback_reason="no_db_path")
+            logger.warning("mschema_skipped_no_db_path db_type=%s", db_type.value)
+            return applied, None
+
+        def read(path: str) -> str | None:
+            rendered = ""
+            try:
+                if db_type == DBType.SQLITE:
+                    rendered = mschema.render_sqlite_db(path, descriptions=descriptions)
+                elif db_type == DBType.DUCKDB:
+                    rendered = mschema.render_duckdb_db(path, descriptions=descriptions)
+                else:
+                    # path is the task DSN. Bind it for this render only: a process-wide
+                    # POSTGRES_DSN would leak across concurrent chats.
+                    with database_connection_scope(DBType.POSTGRES, path):
+                        rendered = mschema.render_postgres_db(descriptions=descriptions)
+            except Exception as exc:
+                reason = f"render_error: {type(exc).__name__}: {exc}"
+            else:
+                if rendered.startswith("Error"):
+                    reason = f"render_error: {rendered}"
+                elif not rendered.strip():
+                    reason = "empty_schema"  # nothing to show; never emit an empty schema section
+                elif len(rendered) > mschema.MSCHEMA_PROMPT_MAX_CHARS:
+                    reason = "too_large"
+                else:
+                    applied["chars"] = len(rendered)
+                    return rendered
+            if reason == "too_large":
+                logger.warning(
+                    "mschema_too_large_fallback_to_ddl db=%s chars=%d max_chars=%d",
+                    path, len(rendered), mschema.MSCHEMA_PROMPT_MAX_CHARS,
+                )
+            else:
+                logger.warning("mschema_failed_fallback_to_ddl db=%s error=%s", path, reason)
+            # An unreadable DDL fallback still stops the run in the prompt builder.
+            ddl_reader = SQLAgent._ddl_schema_reader(db_type)
+            ddl = ddl_reader(path) if ddl_reader else None
+            applied.update(applied="ddl" if ddl else "none", fallback_reason=reason, chars=len(ddl or ""))
+            return ddl
+
+        return applied, read
 
     @staticmethod
     def _sum_usage(usages: list[UsageStats]) -> UsageStats:
@@ -313,6 +495,11 @@ class SQLAgent:
 
     @staticmethod
     def _extract_sql(text: str) -> str:
+        # Models often add a sentence before the ```sql block despite being told not to;
+        # take the last fenced block so that prose never reaches the executed SQL.
+        blocks = [block.strip() for block in _SQL_FENCE_RE.findall(text) if block.strip()]
+        if blocks:
+            return blocks[-1]
         return text.replace("```sql", "").replace("```", "").strip()
 
     @staticmethod

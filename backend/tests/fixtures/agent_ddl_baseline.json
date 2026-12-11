@@ -1,0 +1,72 @@
+{
+  "sqlite": {
+    "system_prompt": "You are a SQL agent. You have access to SQL tools for schema inspection, sampling, read-only queries, EXPLAIN plans, and SQL validation. Use as many iterations as needed before returning the final answer. Ground your filters in the actual data: before filtering on a string or date value, check how it is really stored in the column. Do not assume the question's wording matches the stored form. Before giving the final answer, verify your SQL by executing it with run_sqlite_readonly and inspecting the returned rows: confirm the result actually answers the question. An empty or surprising result usually means a wrong assumption in your choice of tables, joins, or filter literals -- re-check those first. You may use validate_sqlite_query as a final syntax check, but executing the query is the real test. Answer exactly what is asked -- no more, no less: do not add information, transformations, or conditions the question did not request, and do not omit anything it did. Unless asked to transform them, return values as they appear in the database. When in doubt, stay closer to the literal question. As a final audit before answering, re-read the question and check your SELECT list: every column you return is one the question asks for, and nothing it asks for is missing. The final answer must contain only one SQL query in a single fenced code block like ```sql ... ```, with no explanation before or after it. \n\nDatabase schema:\nTable: customers\nSchema: CREATE TABLE customers(id INTEGER PRIMARY KEY, name TEXT, city TEXT)\n\nTable: orders\nSchema: CREATE TABLE orders(id INTEGER PRIMARY KEY, customer_id INTEGER REFERENCES customers(id), total REAL)\n",
+    "tool_names": [
+      "list_sqlite_tables",
+      "sample_sqlite_rows",
+      "run_sqlite_readonly",
+      "explain_sqlite_query",
+      "validate_sqlite_query"
+    ],
+    "tool_descriptions": {
+      "list_sqlite_tables": "List SQLite tables in the connected database.",
+      "sample_sqlite_rows": "Return a small sample of rows from a SQLite table.",
+      "run_sqlite_readonly": "Execute a read-only SQL query against SQLite. Returns at most 100 rows and shortens long values; the result always reports the total row count.",
+      "explain_sqlite_query": "Explain a SQLite query plan for a read-only query.",
+      "validate_sqlite_query": "Validate a SQLite SQL query before finalizing it."
+    }
+  },
+  "duckdb": {
+    "system_prompt": "You are a SQL agent. You have access to SQL tools for schema inspection, sampling, read-only queries, EXPLAIN plans, and SQL validation. Use as many iterations as needed before returning the final answer. Before giving the final answer for a DuckDB task, always validate the final SQL with the validate_duckdb_query tool. If validation fails, revise the SQL and validate again. The final answer must contain only one SQL query in a single fenced code block like ```sql ... ```, with no explanation before or after it. \n\nDatabase schema:\nTable: main.customers\nColumns: id INTEGER, name VARCHAR, city VARCHAR\n\nTable: main.orders\nColumns: id INTEGER, customer_id INTEGER, total DECIMAL(10,2)\n",
+    "tool_names": [
+      "list_duckdb_tables",
+      "sample_duckdb_rows",
+      "run_duckdb_readonly",
+      "validate_duckdb_query"
+    ],
+    "tool_descriptions": {
+      "list_duckdb_tables": "List DuckDB tables in the connected database.",
+      "sample_duckdb_rows": "Return a small sample of rows from a DuckDB table.",
+      "run_duckdb_readonly": "Execute a read-only SQL query against DuckDB. Returns at most 100 rows and shortens long values; the result always reports the total row count.",
+      "validate_duckdb_query": "Validate a DuckDB SQL query before finalizing it."
+    }
+  },
+  "postgres": {
+    "system_prompt": "You are a SQL agent. You have access to SQL tools for schema inspection, sampling, read-only queries, EXPLAIN plans, and SQL validation. Use as many iterations as needed before returning the final answer. For a PostgreSQL task, test your query before finalizing it: run it with run_postgres_readonly to confirm the results look correct, and validate it with validate_postgres_query, which resolves every table/column reference against the live schema and catches mistakes like double-quoting a mixed-case identifier (e.g. \"SiteTie\") when the real column is stored lowercase (sitetie). Always run and validate the final SQL before answering; if either reports an error or an unexpected result, revise the SQL and check again. ",
+    "tool_names": [
+      "list_postgres_tables",
+      "describe_postgres_table",
+      "sample_postgres_rows",
+      "run_postgres_readonly",
+      "explain_postgres_query",
+      "validate_postgres_query"
+    ],
+    "tool_descriptions": {
+      "list_postgres_tables": "List Postgres tables in the connected database.",
+      "describe_postgres_table": "Describe a PostgreSQL table's columns and keys.",
+      "sample_postgres_rows": "Return a small sample of rows from a PostgreSQL table.",
+      "run_postgres_readonly": "Execute a read-only SQL query against PostgreSQL. Returns at most 100 rows and shortens long values; the result always reports the total row count.",
+      "explain_postgres_query": "Explain a PostgreSQL query plan for a read-only query.",
+      "validate_postgres_query": "Validate a PostgreSQL query against the live schema before finalizing it. Resolves all table/column/type references (catches errors like quoting a mixed-case identifier that is actually stored lowercase) without executing it."
+    }
+  },
+  "mysql": {
+    "system_prompt": "You are a SQL agent. You have access to SQL tools for schema inspection, sampling, read-only queries, EXPLAIN plans, and SQL validation. Use as many iterations as needed before returning the final answer. For a MySQL task, test your query before finalizing it: run it with run_mysql_readonly to confirm the results look correct, and validate it with validate_mysql_query, which resolves table/column references against the live schema using EXPLAIN. Always run and validate the final SQL before answering; if either reports an error or an unexpected result, revise the SQL and check again. ",
+    "tool_names": [
+      "list_mysql_tables",
+      "describe_mysql_table",
+      "sample_mysql_rows",
+      "run_mysql_readonly",
+      "explain_mysql_query",
+      "validate_mysql_query"
+    ],
+    "tool_descriptions": {
+      "list_mysql_tables": "List MySQL tables in the connected database.",
+      "describe_mysql_table": "Describe a MySQL table's columns and keys.",
+      "sample_mysql_rows": "Return a small sample of rows from a MySQL table.",
+      "run_mysql_readonly": "Execute a read-only SQL query against MySQL. Returns at most 100 rows and shortens long values; the result always reports the total row count.",
+      "explain_mysql_query": "Explain a MySQL query plan for a read-only query.",
+      "validate_mysql_query": "Validate a MySQL query against the live schema before finalizing it. Checks syntax and uses EXPLAIN to resolve table/column references without executing the query."
+    }
+  }
+}

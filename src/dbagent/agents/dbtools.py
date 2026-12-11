@@ -39,6 +39,9 @@ class DBType(str, Enum):
 POSTGRES_DSN_ENV = "POSTGRES_DSN"
 MYSQL_DSN_ENV = "MYSQL_DSN"
 SQL_QUERY_TIMEOUT_SECS = 60
+READONLY_ROW_LIMIT = 100
+READONLY_CELL_CHARS = 200
+READONLY_OUTPUT_CHARS = 20000
 
 # The database file of the bound turn. The model fills in the file tools' db_path, so without
 # this a prompt could make them open any database on the machine, including another user's.
@@ -170,7 +173,14 @@ def _connect_readonly(db_path: str | Path) -> sqlite3.Connection:
     return connect_sqlite_readonly(db_path)
 
 
-def _execute_sqlite_with_timeout(conn: sqlite3.Connection, query: str) -> tuple[list[str], list[tuple]]:
+def _execute_sqlite_with_timeout(
+    conn: sqlite3.Connection, query: str, row_limit: int | None = None
+) -> tuple[list[str], list[tuple], int]:
+    """Run a query under the timeout; return (columns, rows, total row count).
+
+    With row_limit, only the first row_limit rows are kept and the rest are counted
+    (still under the timeout), so a huge result never has to sit in memory.
+    """
     deadline = time.monotonic() + SQL_QUERY_TIMEOUT_SECS
 
     def _progress_handler() -> int:
@@ -180,9 +190,17 @@ def _execute_sqlite_with_timeout(conn: sqlite3.Connection, query: str) -> tuple[
     try:
         cursor = conn.cursor()
         cursor.execute(query)
-        columns = [description[0] for description in cursor.description] if cursor.description else []
-        rows = cursor.fetchall() if cursor.description else []
-        return columns, rows
+        if not cursor.description:
+            return [], [], 0
+        columns = [description[0] for description in cursor.description]
+        if row_limit is None:
+            rows = cursor.fetchall()
+            return columns, rows, len(rows)
+        rows = cursor.fetchmany(row_limit)
+        row_count = len(rows)
+        while batch := cursor.fetchmany(1000):
+            row_count += len(batch)
+        return columns, rows, row_count
     except sqlite3.OperationalError as exc:
         if "interrupted" in str(exc).lower():
             raise TimeoutError(f"query timed out after {SQL_QUERY_TIMEOUT_SECS}s") from exc
@@ -215,21 +233,50 @@ def _nice_table(column_names: list[str], values: list[tuple]) -> str:
     return "\n".join(lines)
 
 
-def _format_readonly_rows(columns: list[str], rows: list[tuple]) -> list[dict[str, Any]]:
-    return [{column: value for column, value in zip(columns, row)} for row in rows]
+def _truncate_preview_value(value: Any) -> Any:
+    if value is None:
+        return None
+    if isinstance(value, (int, float, bool)):
+        return value
+    text = str(value)
+    if len(text) <= READONLY_CELL_CHARS:
+        return text
+    return text[:READONLY_CELL_CHARS] + "...[truncated]"
 
 
-def _readonly_payload(dialect: str, query: str, columns: list[str], rows: list[tuple]) -> str:
-    payload: dict[str, Any] = {
-        "dialect": dialect,
-        "query": query,
-        "columns": columns,
-        "returned_rows": len(rows),
-        "row_count": len(rows),
-        "truncated": False,
-        "rows": _format_readonly_rows(columns, rows),
-    }
-    return dump_json(payload)
+def _preview_cell(value: Any) -> Any:
+    if isinstance(value, (dict, list)):
+        value = json.dumps(value, default=str, ensure_ascii=False)
+    return _truncate_preview_value(value)
+
+
+def _capped_rows_payload(dialect: str, columns: list[str], rows: list[tuple], row_count: int) -> str:
+    """Compact query result for the agent: column names once, one array per row.
+
+    At most READONLY_ROW_LIMIT rows, READONLY_CELL_CHARS per cell and READONLY_OUTPUT_CHARS
+    in total (rows are dropped from the end to fit). The true row count is always
+    reported, so the agent can still check a test run of an answer with many rows.
+    """
+    shown = [[_preview_cell(value) for value in row] for row in rows[:READONLY_ROW_LIMIT]]
+    keep = len(shown)
+    while True:
+        payload: dict[str, Any] = {
+            "dialect": dialect,
+            "columns": columns,
+            "row_count": row_count,
+            "returned_rows": keep,
+            "truncated": keep < row_count,
+        }
+        if keep < row_count:
+            payload["note"] = (
+                f"Only the first {keep} of {row_count} rows are shown. "
+                "Use aggregation, filters or LIMIT/OFFSET to inspect more."
+            )
+        payload["rows"] = shown[:keep]
+        text = json.dumps(payload, default=str, ensure_ascii=False, separators=(",", ":"))
+        if len(text) <= READONLY_OUTPUT_CHARS or keep == 0:
+            return text
+        keep = min(keep - 1, keep * READONLY_OUTPUT_CHARS // len(text))
 
 
 class DuckdbFileLock:
@@ -709,8 +756,8 @@ def run_sqlite_readonly(db_path: str, sql_text: str) -> str:
         if _ensure_db_file(db_path) is None:
             return f"Error executing SQL: database file not found: {db_path}"
         with closing(_connect_readonly(db_path)) as conn:
-            _, rows = _execute_sqlite_with_timeout(conn, query)
-        return dump_json(rows)
+            columns, rows, row_count = _execute_sqlite_with_timeout(conn, query, READONLY_ROW_LIMIT)
+        return _capped_rows_payload("sqlite", columns, rows, row_count)
     except TimeoutError as exc:
         return f"Error executing SQL: {exc}"
     except Exception as exc:
@@ -726,7 +773,7 @@ def explain_sqlite_query(db_path: str, sql_text: str) -> str:
         if _ensure_db_file(db_path) is None:
             return f"Error explaining SQL: database file not found: {db_path}"
         with closing(_connect_readonly(db_path)) as conn:
-            _, rows = _execute_sqlite_with_timeout(conn, f"EXPLAIN QUERY PLAN {query}")
+            _, rows, _ = _execute_sqlite_with_timeout(conn, f"EXPLAIN QUERY PLAN {query}")
         return dump_json(rows)
     except TimeoutError as exc:
         return f"Error explaining SQL: {exc}"
@@ -806,9 +853,13 @@ def run_duckdb_readonly(db_path: str, sql_text: str) -> str:
     try:
         db_path = _session_db_path(db_path)
         with _connect_duckdb_readonly(db_path) as conn:
-            rows = conn.execute(query).fetchall()
-            columns = [description[0] for description in conn.description] if conn.description else []
-        return _readonly_payload("duckdb", query, columns, rows)
+            result = conn.execute(query)
+            columns = [description[0] for description in result.description] if result.description else []
+            rows = result.fetchmany(READONLY_ROW_LIMIT) if columns else []
+            row_count = len(rows)
+            while columns and (batch := result.fetchmany(1000)):
+                row_count += len(batch)
+        return _capped_rows_payload("duckdb", columns, rows, row_count)
     except Exception as exc:
         return f"Error executing DuckDB SQL: {exc}"
 
@@ -994,19 +1045,15 @@ def run_postgres_readonly(sql_text: str) -> str:
                 cur.execute(_postgres_timeout_sql())
                 cur.execute(query)
                 columns = [desc[0] for desc in cur.description] if cur.description else []
-                rows = cur.fetchall() if cur.description else []
+                rows, row_count = [], 0
+                if cur.description:
+                    rows = cur.fetchmany(READONLY_ROW_LIMIT)
+                    row_count = cur.rowcount if cur.rowcount >= 0 else len(rows) + len(cur.fetchall())
     except Exception as exc:
         if _is_postgres_timeout_error(exc):
             return f"Error: query timed out after {SQL_QUERY_TIMEOUT_SECS}s"
         return f"Error: {exc}"
-    return dump_json(
-        {
-            "dialect": "postgres",
-            "query": query,
-            "row_count": len(rows),
-            "rows": [dict(zip(columns, row)) for row in rows],
-        }
-    )
+    return _capped_rows_payload("postgres", columns, rows, row_count)
 
 
 _DDL_LEADING_RE = re.compile(
@@ -1253,7 +1300,11 @@ def run_mysql_readonly(sql_text: str) -> str:
                 try:
                     cur.execute(query)
                     columns = [desc[0] for desc in cur.description] if cur.description else []
-                    rows = cur.fetchall() if cur.description else []
+                    rows, row_count = [], 0
+                    if cur.description:
+                        # The default PyMySQL cursor buffers the result, so rowcount is exact.
+                        rows = list(cur.fetchmany(READONLY_ROW_LIMIT))
+                        row_count = cur.rowcount if cur.rowcount >= 0 else len(rows) + len(cur.fetchall())
                 finally:
                     conn.rollback()
         finally:
@@ -1262,14 +1313,7 @@ def run_mysql_readonly(sql_text: str) -> str:
         if _is_mysql_timeout_error(exc):
             return f"Error: query timed out after {SQL_QUERY_TIMEOUT_SECS}s"
         return f"Error: {exc}"
-    return dump_json(
-        {
-            "dialect": "mysql",
-            "query": query,
-            "row_count": len(rows),
-            "rows": [dict(zip(columns, row)) for row in rows],
-        }
-    )
+    return _capped_rows_payload("mysql", columns, rows, row_count)
 
 
 def validate_mysql_query(sql_text: str) -> str:
@@ -1388,7 +1432,10 @@ def build_llm_tools(
             "type": "function",
             "function": {
                 "name": "run_sqlite_readonly",
-                "description": "Execute a read-only SQL query against SQLite.",
+                "description": (
+                    "Execute a read-only SQL query against SQLite. Returns at most 100 rows and "
+                    "shortens long values; the result always reports the total row count."
+                ),
                 "parameters": {
                     "type": "object",
                     "properties": {
@@ -1460,7 +1507,10 @@ def build_llm_tools(
             "type": "function",
             "function": {
                 "name": "run_duckdb_readonly",
-                "description": "Execute a read-only SQL query against DuckDB.",
+                "description": (
+                    "Execute a read-only SQL query against DuckDB. Returns at most 100 rows and "
+                    "shortens long values; the result always reports the total row count."
+                ),
                 "parameters": {
                     "type": "object",
                     "properties": {
@@ -1528,7 +1578,10 @@ def build_llm_tools(
             "type": "function",
             "function": {
                 "name": "run_postgres_readonly",
-                "description": "Execute a read-only SQL query against PostgreSQL.",
+                "description": (
+                    "Execute a read-only SQL query against PostgreSQL. Returns at most 100 rows and "
+                    "shortens long values; the result always reports the total row count."
+                ),
                 "parameters": {
                     "type": "object",
                     "properties": {"sql": {"type": "string", "description": "The SQL statement to execute."}},
@@ -1609,7 +1662,10 @@ def build_llm_tools(
             "type": "function",
             "function": {
                 "name": "run_mysql_readonly",
-                "description": "Execute a read-only SQL query against MySQL.",
+                "description": (
+                    "Execute a read-only SQL query against MySQL. Returns at most 100 rows and "
+                    "shortens long values; the result always reports the total row count."
+                ),
                 "parameters": {
                     "type": "object",
                     "properties": {"sql": {"type": "string", "description": "The SQL statement to execute."}},
