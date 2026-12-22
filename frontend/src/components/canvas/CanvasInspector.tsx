@@ -3,6 +3,7 @@ import { ErrorText } from "../ErrorText";
 import { cn } from "../../lib/cn";
 import { ResultArtifact } from "../result/ResultArtifact";
 import { DetailBlock, ResultPreview, SqlCodeBlock } from "../result/ProcessTimeline";
+import { ReplyText } from "../result/ReplyText";
 import { RichText } from "../result/RichText";
 import { VisualizationCard } from "../result/VisualizationCard";
 import { stripSystemNote } from "../../lib/stripSystemNote";
@@ -16,7 +17,6 @@ const PROSE_KINDS = new Set<CardContent["kind"]>([
   "thinking",
   "agent_question",
   "user_answer",
-  "agent_text",
 ]);
 
 function parseJsonCount(result?: string): number | null {
@@ -206,7 +206,12 @@ export function CanvasInspector(props: {
             ) : (
               <div className="flex flex-col gap-6">
                 {tn.body &&
-                  (isProse ? (
+                  (tn.kind === "agent_text" ? (
+                    <ReplyText
+                      text={tn.body}
+                      className={cn("leading-relaxed text-ink", props.contained ? "text-[13px]" : "text-[15px]")}
+                    />
+                  ) : isProse ? (
                     <RichText
                       text={tn.body}
                       className={cn("leading-relaxed text-ink", props.contained ? "text-[13px]" : "text-[15px]")}

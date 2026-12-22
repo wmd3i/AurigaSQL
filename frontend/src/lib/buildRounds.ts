@@ -38,8 +38,11 @@ function refIds(nodes: ThreadNode[], kind: ThreadNode["kind"]): string[] {
 function distil(question: string, index: number, nodes: ThreadNode[]): Round {
   const answerNode = lastWhere(nodes, (n) => n.kind === "answer");
   const lastText = lastWhere(nodes, (n) => n.kind === "agent_text");
-  const execSql = lastWhere(nodes, (n) => isSqlExecutionNode(n) && n.body.trim() !== "");
-  const execRes = lastWhere(nodes, (n) => isSqlExecutionNode(n) && n.result !== undefined);
+  const finalText = lastWhere(nodes, (n) => n.kind === "agent_text" && n.finalAnswer === true)?.body ?? null;
+  // A reply with no final SQL is the whole answer: a query the agent ran on the way is not its result.
+  const textOnly = finalText !== null && !answerNode;
+  const execSql = textOnly ? null : lastWhere(nodes, (n) => isSqlExecutionNode(n) && n.body.trim() !== "");
+  const execRes = textOnly ? null : lastWhere(nodes, (n) => isSqlExecutionNode(n) && n.result !== undefined);
 
   const sql = answerNode?.body ?? execSql?.body ?? null;
   const rawResult = answerNode?.result ?? execRes?.result ?? null;
@@ -58,7 +61,7 @@ function distil(question: string, index: number, nodes: ThreadNode[]): Round {
     index,
     question,
     answerText: lastText?.body ?? null,
-    finalText: lastWhere(nodes, (n) => n.kind === "agent_text" && n.finalAnswer === true)?.body ?? null,
+    finalText,
     sql: sql && sql.trim() ? sql : null,
     result: result && result.trim() ? result : null,
     clarifications,

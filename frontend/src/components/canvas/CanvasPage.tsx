@@ -31,6 +31,7 @@ import { DialectIcon, dialectLabel } from "../home/DialectIcon";
 import { buildNodes } from "../../lib/buildNodes";
 import { confirmNodesFor } from "../../lib/confirmNodes";
 import { buildRounds } from "../../lib/buildRounds";
+import { withoutRepeatedSql } from "../../lib/finalReply";
 import { hideResultFor, writeNoteFor } from "../../lib/writeNotes";
 import type { ThreadNode } from "../../lib/buildNodes";
 import { cardLabel } from "./cardKind";
@@ -203,12 +204,6 @@ function groupCardContent(nodes: CardContent[]): CardContent {
   };
 }
 
-function stripSqlFence(text: string): string {
-  const trimmed = text.trim();
-  const match = trimmed.match(/^```(?:sql)?\s*([\s\S]*?)\s*```$/i);
-  return (match?.[1] ?? trimmed).trim();
-}
-
 /** Drops the agent's words that follow a declined write in its turn: they only repeat the card's
  *  "You declined this change" line. */
 function afterDeclineHidden(conv: Conversation, nodes: CardContent[]): CardContent[] {
@@ -222,14 +217,6 @@ function afterDeclineHidden(conv: Conversation, nodes: CardContent[]): CardConte
     if (node.kind === "write_confirm" && declinedTurn(conv, Math.max(0, turn))) declinedSeen = true;
     return !(declinedSeen && node.kind === "agent_text");
   });
-}
-
-function isRedundantFinalTextNode(node: CardContent, nodes: CardContent[]): boolean {
-  if (node.kind !== "agent_text") return false;
-  const text = node.body.trim();
-  if (!/^```(?:sql)?\s*[\s\S]*```$/i.test(text)) return false;
-  const sql = stripSqlFence(text);
-  return nodes.some((candidate) => candidate.kind === "answer" && stripSqlFence(candidate.body) === sql);
 }
 
 function canvasNodeIdForThreadNode(threadId: string, groups: ThreadGroup[], nodeId: string) {
@@ -520,8 +507,7 @@ function CanvasInner(props: {
       base.push({ id: "pending-question", kind: "agent_question", body: conv.pendingQuestion });
     }
     const tail = syntheticTail(conv, Math.max(0, base.filter((node) => node.kind === "question").length - 1));
-    const nodes = withWriteAnswers(conv, afterDeclineHidden(conv, [...base, ...(tail ? [tail] : [])]));
-    return nodes.filter((node) => !isRedundantFinalTextNode(node, nodes));
+    return withoutRepeatedSql(withWriteAnswers(conv, afterDeclineHidden(conv, [...base, ...(tail ? [tail] : [])])));
   }, []);
 
   const [focusThreadId, setFocusThreadId] = useState<string | null>(props.activeId);

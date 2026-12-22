@@ -109,3 +109,20 @@ describe("buildRounds finalText", () => {
     expect(buildRounds(conv([{ kind: "final", text: "narration" }]))[0].finalText).toBeNull();
   });
 });
+
+describe("buildRounds without a final SQL", () => {
+  const explored: TimelineEvent[] = [
+    { kind: "tool_call", name: "run_postgres_readonly", args: { sql: "SELECT city FROM schools" } },
+    { kind: "tool_response", name: "run_postgres_readonly", response: "city\nElsinore" },
+  ];
+
+  it("does not pass an exploring query off as the result of a reply that is only text", () => {
+    const r = buildRounds(conv([...explored, { kind: "final_answer", text: "None exist.", sql: null, result: null }]))[0];
+    expect(r).toMatchObject({ finalText: "None exist.", sql: null, result: null });
+  });
+
+  it("still shows the last query of a round that ended without a reply", () => {
+    const r = buildRounds(conv(explored))[0];
+    expect(r).toMatchObject({ sql: "SELECT city FROM schools", result: "city\nElsinore" });
+  });
+});

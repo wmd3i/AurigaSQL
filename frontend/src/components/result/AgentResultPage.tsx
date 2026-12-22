@@ -33,6 +33,7 @@ import { ResizeHandle } from "../ResizeHandle";
 import { useResizable } from "../../lib/useResizable";
 import { ResultArtifact } from "./ResultArtifact";
 import { ProcessTimeline, buildCheckpointGroups, buildCheckpoints, type CheckpointGroup } from "./ProcessTimeline";
+import { ReplyText } from "./ReplyText";
 import { RichText } from "./RichText";
 import { AIInsightCard, AIInsightPrefetcher } from "./AIInsightCard";
 import { VisualizationCard } from "./VisualizationCard";
@@ -47,6 +48,7 @@ import { RevertConfirmCard } from "../writes/RevertConfirmCard";
 import { RevertOutcomeLine } from "../writes/RevertOutcomeLine";
 import { RevealOnMount } from "../writes/RevealOnMount";
 import { RoundFrame, WriteNote, WriteNoteGate } from "./WriteNote";
+import { chatReply, roundHasOutput } from "../../lib/finalReply";
 import { hideResultFor, writeNoteFor } from "../../lib/writeNotes";
 
 type Clarification = { q: string; a: string | null };
@@ -638,7 +640,7 @@ export function AgentResultPage(props: {
                   const isLast = i === rounds.length - 1;
                   const showProducts = !isLast || isDone;
                   const changed = changedWrites(conv, i);
-                  const roundHasOutput = round.answerText || round.result || round.sql || changed.length > 0;
+                  const reply = chatReply(conv, round);
                   const revertIcon = (
                     <RevertIcon
                       status={revertStateForTurn(conv, round.index).status}
@@ -719,18 +721,7 @@ export function AgentResultPage(props: {
 
                       {showProducts && (
                         <>
-                          {/* {round.answerText && (
-                            <section className="rounded-2xl border border-accent/30 bg-accent-soft/50 p-5 shadow-sm">
-                              <div className="mb-2 flex items-center gap-1.5 text-[12px] font-semibold text-accent">
-                                <Sparkles className="h-4 w-4" />
-                                Answer
-                              </div>
-                              <p className="whitespace-pre-wrap text-[15px] leading-relaxed text-ink">
-                                {round.answerText}
-                              </p>
-                            </section>
-                          )} */}
-
+                          {reply && <ReplyText text={reply} className="text-[15px] leading-relaxed text-ink" />}
                           <WriteNote text={writeNoteFor(conv, i, round.finalText)} />
                           <WriteNoteGate hide={hideResultFor(conv, i, round.finalText)}>
                           {/* A round that changed data shows the changed rows from its writes, with only the undo action. */}
@@ -798,7 +789,7 @@ export function AgentResultPage(props: {
                           </>
                           )}
 
-                          {!roundHasOutput && !declinedTurn(conv, i) && (
+                          {!roundHasOutput(conv, round) && !declinedTurn(conv, i) && (
                             <section className="rounded-2xl border border-dashed border-line bg-card p-6 text-center text-[13px] text-muted">
                               No result was produced. Open the details panel to see what happened.
                             </section>

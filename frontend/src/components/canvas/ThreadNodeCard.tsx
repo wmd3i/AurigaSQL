@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { ErrorText } from "../ErrorText";
+import { ReplyText } from "../result/ReplyText";
 import { RoundTag, WriteNote, WriteNoteGate } from "../result/WriteNote";
 import type { RoundChange } from "../../lib/writeState";
 import { Handle, Position, type NodeProps, type Node } from "@xyflow/react";
@@ -1068,7 +1069,13 @@ export function ThreadNodeCard({ data, selected }: NodeProps<CardNode>) {
               result !== undefined && <ResultBlock result={result} />
             )}
 
-            {!isAnswer && tn.body && <ScrollableTextBlock>{tn.body}</ScrollableTextBlock>}
+            {tn.kind === "agent_text" ? (
+              <div className={cn(scrollSurfaceClass, "max-h-[180px] break-words")}>
+                <ReplyText text={tn.body} className="text-[13px] leading-snug text-ink" />
+              </div>
+            ) : (
+              !isAnswer && tn.body && <ScrollableTextBlock>{tn.body}</ScrollableTextBlock>
+            )}
 
             {tn.kind === "agent_question" && tn.answer && (
               <div className="mt-3 rounded-xl border border-line bg-card px-3 py-2 shadow-sm">
